@@ -4,15 +4,6 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.Color
 
-val Accents = listOf(
-    "Azul" to Color(0xFF4C8DFF),
-    "Turquesa" to Color(0xFF2EC4B6),
-    "Coral" to Color(0xFFFF7A59),
-    "Violeta" to Color(0xFFB388FF),
-    "Ámbar" to Color(0xFFFFC857),
-    "Blanco" to Color(0xFFFFFFFF),
-)
-
 /** Todos los ajustes del launcher. Se guardan al instante y la UI reacciona sola. */
 class LauncherState(ctx: Context) {
     private val sp = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
@@ -22,10 +13,29 @@ class LauncherState(ctx: Context) {
 
     private fun put(k: String, v: String) { m[k] = v; sp.edit().putString(k, v).apply() }
     private fun s(k: String, d: String) = m[k] ?: d
-    private fun i(k: String, d: Int) = m[k]?.toIntOrNull() ?: d
-    private fun b(k: String, d: Boolean) = m[k]?.let { it == "1" } ?: d
-    private fun putB(k: String, v: Boolean) = put(k, if (v) "1" else "0")
 
+    // --- Ajustes descritos en Defs.kt ---
+    operator fun get(d: IntDef): Int = (m[d.key]?.toIntOrNull() ?: d.def).coerceIn(d.min, d.max)
+    operator fun set(d: IntDef, v: Int) { put(d.key, v.coerceIn(d.min, d.max).toString()) }
+
+    operator fun get(d: BoolDef): Boolean = m[d.key]?.let { it == "1" } ?: d.def
+    operator fun set(d: BoolDef, v: Boolean) { put(d.key, if (v) "1" else "0") }
+
+    operator fun get(d: ChoiceDef): Int = (m[d.key]?.toIntOrNull() ?: d.def).coerceIn(0, d.options.lastIndex)
+    operator fun set(d: ChoiceDef, v: Int) { put(d.key, v.coerceIn(0, d.options.lastIndex).toString()) }
+
+    fun argb(d: ColorDef): Long = m[d.key]?.toLongOrNull() ?: d.def
+    fun setArgb(d: ColorDef, v: Long) { put(d.key, (v and 0xFFFFFFFFL).toString()) }
+    operator fun get(d: ColorDef): Color = Color(argb(d).toInt())
+
+    fun reset(defs: List<Def>) {
+        defs.forEach { m.remove(it.key) }
+        val e = sp.edit()
+        defs.forEach { e.remove(it.key) }
+        e.apply()
+    }
+
+    // --- Favoritos, apps ocultas, nombres ---
     val hasFavorites: Boolean get() = m.containsKey("favorites")
     val favorites: List<String> get() = s("favorites", "").split(",").filter { it.isNotBlank() }
     fun setFavorites(l: List<String>) = put("favorites", l.joinToString(","))
@@ -42,36 +52,6 @@ class LauncherState(ctx: Context) {
     var wallpaper: String
         get() = s("wallpaper", "grad:0")
         set(v) = put("wallpaper", v)
-    var dim: Int
-        get() = i("dim", 30)
-        set(v) = put("dim", v.toString())
-    var wpRes: Int // 0 auto, 1 = 1080p, 2 = 4K
-        get() = i("wpRes", 0)
-        set(v) = put("wpRes", v.toString())
-    var iconSize: Int // 0, 1, 2
-        get() = i("iconSize", 1)
-        set(v) = put("iconSize", v.toString())
-    var columns: Int
-        get() = i("columns", 6)
-        set(v) = put("columns", v.toString())
-    var accent: Int
-        get() = i("accent", 0)
-        set(v) = put("accent", v.toString())
-    var clock24: Boolean
-        get() = b("clock24", true)
-        set(v) = putB("clock24", v)
-    var showDate: Boolean
-        get() = b("showDate", true)
-        set(v) = putB("showDate", v)
-    var showWifi: Boolean
-        get() = b("showWifi", true)
-        set(v) = putB("showWifi", v)
-    var showEth: Boolean
-        get() = b("showEth", true)
-        set(v) = putB("showEth", v)
-    var showBt: Boolean
-        get() = b("showBt", true)
-        set(v) = putB("showBt", v)
 
     fun resetAll() { m.clear(); sp.edit().clear().apply() }
 }

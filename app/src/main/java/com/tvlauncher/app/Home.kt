@@ -5,11 +5,18 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,21 +27,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -44,19 +54,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,98 +83,357 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+fun tileStyle(state: LauncherState, drawer: Boolean) = TileStyle(
+    size = (if (drawer) state[S.DR_ICON] else state[S.ICON]).dp,
+    radius = state[S.RADIUS].dp,
+    pad = state[S.PAD].dp,
+    scale = state[S.SCALE] / 100f,
+    border = state[S.BORDER].dp,
+    showName = if (drawer) state[S.DR_NAMES] else state[S.NAMES],
+    nameSize = state[S.NAME_SIZE],
+)
+
 @Composable
 fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val apps = remember(resumeTick) { loadApps(ctx) }
     val byPkg = remember(apps) { apps.associateBy { it.pkg } }
     val hidden = state.hidden
     val favApps = state.favorites.mapNotNull { byPkg[it] }.filter { it.pkg !in hidden }
     val visible = apps.filter { it.pkg !in hidden }
-    val accent = Accents[state.accent.coerceIn(0, Accents.lastIndex)].second
-    val tileSize = listOf(72, 96, 120)[state.iconSize.coerceIn(0, 2)].dp
+
+    val theme = Theme(
+        text = state[S.TEXT], muted = state[S.MUTED], accent = state[S.ACCENT],
+        tile = state[S.TILE], pill = state[S.PILL], panel = state[S.PANEL],
+        drawer = state[S.DRAWER], title = state[S.DR_TITLE],
+    )
+    val mem = remember { FocusMemory() }
 
     var showSettings by remember { mutableStateOf(false) }
+    var drawerOpen by remember { mutableStateOf(false) }
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
+    var anyFocus by remember { mutableStateOf(true) }
+    var returnTo by remember { mutableStateOf<FocusRequester?>(null) }
+    var cleaning by remember { mutableStateOf(false) }
+
     val firstFocus = remember { FocusRequester() }
+    val settingsReq = remember { FocusRequester() }
+    val drawerFirst = remember { FocusRequester() }
+
+    val progress by animateFloatAsState(
+        if (drawerOpen) 1f else 0f, tween(state[S.DR_ANIM]), label = "drawer"
+    )
+
+    suspend fun restoreFocus() {
+        delay(150)
+        val target = mem.last ?: firstFocus
+        val ok = runCatching { target.requestFocus() }.isSuccess
+        if (!ok) runCatching { firstFocus.requestFocus() }
+    }
+
+    fun openDrawer() {
+        if (drawerOpen || showSettings) return
+        returnTo = mem.last
+        drawerOpen = true
+    }
+
+    fun openSettings() {
+        returnTo = settingsReq
+        mem.last = settingsReq
+        showSettings = true
+    }
+
+    fun launchApp(app: AppInfo) {
+        try { ctx.startActivity(app.launch) }
+        catch (e: Exception) { Toast.makeText(ctx, "No se pudo abrir ${app.label}", Toast.LENGTH_SHORT).show() }
+        drawerOpen = false
+    }
+
+    fun clean() {
+        if (cleaning) return
+        cleaning = true
+        scope.launch {
+            val before = withContext(Dispatchers.Default) { freeMemMb(ctx) }
+            withContext(Dispatchers.Default) { cleanMemory(ctx) }
+            delay(900)
+            val after = withContext(Dispatchers.Default) { freeMemMb(ctx) }
+            cleaning = false
+            val gain = after - before
+            val msg = if (gain > 20) "Memoria liberada: $gain MB · Libre: $after MB"
+            else "Memoria limpiada · Libre: $after MB"
+            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+        }
+    }
 
     LaunchedEffect(apps) {
         if (!state.hasFavorites && apps.isNotEmpty()) state.setFavorites(apps.take(8).map { it.pkg })
     }
-    LaunchedEffect(Unit) { delay(400); runCatching { firstFocus.requestFocus() } }
+
+    // Foco: al abrir o cerrar paneles siempre se le devuelve el foco a algo, así el control nunca se "apaga".
+    LaunchedEffect(showSettings, drawerOpen) {
+        if (drawerOpen && !showSettings) {
+            delay(250)
+            runCatching { drawerFirst.requestFocus() }
+        } else if (!drawerOpen && !showSettings) {
+            returnTo?.let { mem.last = it }
+            restoreFocus()
+        }
+    }
     LaunchedEffect(homeTick) {
         if (homeTick > 0) {
-            showSettings = false; menuApp = null
-            listState.animateScrollToItem(0)
-            delay(100); runCatching { firstFocus.requestFocus() }
+            showSettings = false; drawerOpen = false; menuApp = null
+            delay(250)
+            restoreFocus()
         }
     }
-    BackHandler {
-        scope.launch {
-            listState.animateScrollToItem(0)
-            runCatching { firstFocus.requestFocus() }
+    LaunchedEffect(resumeTick) {
+        if (resumeTick > 0) {
+            delay(300)
+            if (!anyFocus && menuApp == null && !showSettings) restoreFocus()
+        }
+    }
+    // Red de seguridad: si por cualquier motivo nada tiene el foco, se lo devolvemos.
+    LaunchedEffect(anyFocus, showSettings, drawerOpen, menuApp) {
+        if (!anyFocus && menuApp == null) {
+            delay(400)
+            if (!anyFocus) {
+                if (drawerOpen && !showSettings) runCatching { drawerFirst.requestFocus() }
+                else if (!drawerOpen && !showSettings) restoreFocus()
+            }
         }
     }
 
-    fun launch(app: AppInfo) {
-        try { ctx.startActivity(app.launch) }
-        catch (e: Exception) { Toast.makeText(ctx, "No se pudo abrir ${app.label}", Toast.LENGTH_SHORT).show() }
-    }
+    CompositionLocalProvider(LocalTheme provides theme, LocalFocusMemory provides mem) {
+        BackHandler { }
+        BackHandler(enabled = drawerOpen && !showSettings) { drawerOpen = false }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        WallpaperLayer(state)
-        Column(Modifier.fillMaxSize().focusProperties { canFocus = !showSettings }) {
-            TopBar(state, accent)
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val screenH = maxHeight
-                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 48.dp)) {
-                    item {
-                        Column(Modifier.fillMaxWidth().height(screenH), verticalArrangement = Arrangement.Bottom) {
-                            T("Favoritos", 20, bold = true, modifier = Modifier.padding(start = 48.dp, bottom = 8.dp))
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 42.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                itemsIndexed(favApps, key = { _, a -> a.pkg }) { idx, app ->
-                                    AppItem(
-                                        app, state, tileSize, accent,
-                                        modifier = if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                                        onLaunch = { launch(it) }, onMenu = { menuApp = it }
-                                    )
-                                }
-                                item {
-                                    AppTile(
-                                        "Ajustes", tileSize, accent, null, glyph = "⚙",
-                                        modifier = if (favApps.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier,
-                                        onClick = { showSettings = true }
-                                    )
-                                }
-                            }
-                            T("▼  Todas las apps", 14, color = Muted, modifier = Modifier.padding(start = 48.dp, top = 12.dp, bottom = 28.dp))
+        val favStyle = tileStyle(state, false)
+        val homeActive = !showSettings && !drawerOpen
+        val favAlign: Alignment.Horizontal = when (state[S.FAV_ALIGN]) {
+            0 -> Alignment.Start
+            1 -> Alignment.CenterHorizontally
+            else -> Alignment.End
+        }
+
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .onFocusChanged { anyFocus = it.hasFocus }
+        ) {
+            WallpaperLayer(state)
+
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .focusProperties { canFocus = homeActive }
+                    .onKeyEvent { ev ->
+                        if (favApps.isEmpty() && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                            openDrawer(); true
+                        } else false
+                    }
+                    .pointerInput(Unit) {
+                        var total = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { total = 0f },
+                            onDragEnd = { if (total < -80f) openDrawer() },
+                            onDragCancel = { },
+                            onVerticalDrag = { _, dy -> total += dy }
+                        )
+                    }
+            ) {
+                TopBar(state, settingsReq, cleaning, onSettings = { openSettings() }, onClean = { clean() })
+                Spacer(Modifier.weight(1f))
+                Column(
+                    Modifier.onKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                            openDrawer(); true
+                        } else false
+                    }
+                ) {
+                    if (state[S.FAV_TITLE]) {
+                        T(
+                            "Favoritos", state[S.FAV_TITLE_SIZE], bold = true,
+                            modifier = Modifier.padding(start = state[S.FAV_X].dp + 6.dp, bottom = 8.dp)
+                        )
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = state[S.FAV_X].dp),
+                        horizontalArrangement = Arrangement.spacedBy(state[S.GAP].dp, favAlign),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(favApps, key = { _, a -> a.pkg }) { idx, app ->
+                            AppItem(
+                                app, state, favStyle,
+                                requester = if (idx == 0) firstFocus else null,
+                                onLaunch = { launchApp(it) }, onMenu = { menuApp = it }
+                            )
                         }
                     }
-                    item { T("Todas las apps", 20, bold = true, modifier = Modifier.padding(start = 48.dp, bottom = 8.dp)) }
-                    items(visible.chunked(state.columns.coerceIn(3, 10))) { row ->
-                        Row(Modifier.padding(horizontal = 42.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { app ->
-                                AppItem(app, state, tileSize, accent, onLaunch = { launch(it) }, onMenu = { menuApp = it })
-                            }
+                    if (state[S.HINT]) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                                .pointerInput(Unit) { detectTapGestures { openDrawer() } },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            T("▼  Todas las apps", 14, color = theme.muted)
                         }
+                    }
+                    Spacer(Modifier.height(state[S.FAV_BOTTOM].dp))
+                }
+            }
+
+            if (progress > 0.001f || drawerOpen) {
+                AllAppsWindow(
+                    visible, state, tileStyle(state, true), progress, drawerFirst,
+                    onClose = { drawerOpen = false },
+                    onLaunch = { launchApp(it) },
+                    onMenu = { menuApp = it }
+                )
+            }
+
+            if (showSettings) SettingsPanel(state, onClean = { clean() }) { showSettings = false }
+            menuApp?.let { AppMenu(it, state) { menuApp = null } }
+        }
+    }
+}
+
+@Composable
+fun AllAppsWindow(
+    apps: List<AppInfo>,
+    state: LauncherState,
+    style: TileStyle,
+    progress: Float,
+    firstReq: FocusRequester,
+    onClose: () -> Unit,
+    onLaunch: (AppInfo) -> Unit,
+    onMenu: (AppInfo) -> Unit,
+) {
+    val th = LocalTheme.current
+    val cols = state[S.DR_COLS]
+    val radius = state[S.DR_RADIUS].dp
+    val gap = state[S.GAP].dp
+    var focusedIdx by remember { mutableIntStateOf(0) }
+    val gridState = rememberLazyGridState()
+
+    Box(Modifier.fillMaxSize()) {
+        // Zona de fuera de la ventana: tocarla la cierra.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = (state[S.DR_SCRIM] / 100f) * progress))
+                .pointerInput(Unit) { detectTapGestures { onClose() } }
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(state[S.DR_W] / 100f)
+                .fillMaxHeight(state[S.DR_H] / 100f)
+                .graphicsLayer { translationY = (1f - progress) * size.height }
+                .clip(RoundedCornerShape(topStart = radius, topEnd = radius))
+                .background(th.drawer)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .onKeyEvent { ev ->
+                    // Arriba desde la primera fila = salir de la ventana.
+                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp && focusedIdx < cols) {
+                        onClose(); true
+                    } else false
+                }
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        var total = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { total = 0f },
+                            onDragEnd = { if (total < -60f) onClose() },
+                            onDragCancel = { },
+                            onVerticalDrag = { _, dy -> total += dy }
+                        )
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier
+                        .width(56.dp)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(th.muted.copy(alpha = 0.6f))
+                )
+                Spacer(Modifier.height(8.dp))
+                BeatTitle(
+                    "Todas las apps", state[S.DR_TITLE_SIZE], th.title,
+                    state[S.DR_BEAT], state[S.DR_BEAT_SPEED], state[S.DR_BEAT_MOVE]
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(cols),
+                state = gridState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                itemsIndexed(apps, key = { _, a -> a.pkg }) { idx, app ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        AppItem(
+                            app, state, style,
+                            requester = if (idx == 0) firstReq else null,
+                            modifier = Modifier.onFocusChanged { if (it.isFocused) focusedIdx = idx },
+                            onLaunch = onLaunch, onMenu = onMenu
+                        )
                     }
                 }
             }
         }
-        if (showSettings) SettingsPanel(state, accent) { showSettings = false }
-        menuApp?.let { AppMenu(it, state, accent) { menuApp = null } }
+    }
+}
+
+/** Título centrado que late (cambia de brillo y sube un poco) pero nunca cambia de tamaño. */
+@Composable
+fun BeatTitle(text: String, size: Int, color: Color, beat: Boolean, speed: Int, move: Int) {
+    val period = when (speed) { 0 -> 2000; 1 -> 1300; else -> 850 }
+    val inf = rememberInfiniteTransition(label = "beat")
+    val v by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            keyframes {
+                durationMillis = period
+                0f at 0
+                1f at (period * 0.08f).toInt()
+                0.2f at (period * 0.18f).toInt()
+                0.85f at (period * 0.27f).toInt()
+                0f at (period * 0.42f).toInt()
+                0f at period
+            }
+        ),
+        label = "v"
+    )
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        T(
+            text, size, color = color, bold = true,
+            modifier = Modifier.graphicsLayer {
+                if (beat) {
+                    alpha = 0.55f + 0.45f * v
+                    translationY = -move.dp.toPx() * v
+                }
+            }
+        )
     }
 }
 
 @Composable
 fun AppItem(
-    app: AppInfo, state: LauncherState, size: Dp, accent: Color,
+    app: AppInfo, state: LauncherState, style: TileStyle,
     modifier: Modifier = Modifier,
+    requester: FocusRequester? = null,
     onLaunch: (AppInfo) -> Unit, onMenu: (AppInfo) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -164,8 +441,9 @@ fun AppItem(
         if (value == null) value = withContext(Dispatchers.Default) { appIcon(ctx, app.pkg) }
     }
     AppTile(
-        state.label(app.pkg, app.label), size, accent, icon,
-        modifier = modifier, onClick = { onLaunch(app) }, onMenu = { onMenu(app) }
+        state.label(app.pkg, app.label), style, icon,
+        modifier = modifier, requester = requester,
+        onClick = { onLaunch(app) }, onMenu = { onMenu(app) }
     )
 }
 
@@ -173,7 +451,7 @@ fun AppItem(
 fun WallpaperLayer(state: LauncherState) {
     val ctx = LocalContext.current
     val spec = state.wallpaper
-    val maxW = when (state.wpRes) {
+    val maxW = when (state[S.WP_RES]) {
         1 -> 1920
         2 -> 3840
         else -> ctx.resources.displayMetrics.widthPixels.coerceIn(1280, 3840)
@@ -188,37 +466,69 @@ fun WallpaperLayer(state: LauncherState) {
         val idx = (spec.removePrefix("grad:").toIntOrNull() ?: 0).coerceIn(0, Wallpapers.gradients.lastIndex)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(Wallpapers.gradients[idx].second)))
     }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = state.dim / 100f)))
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = state[S.DIM] / 100f)))
 }
 
 @Composable
-fun TopBar(state: LauncherState, accent: Color) {
+fun TopBar(
+    state: LauncherState,
+    settingsReq: FocusRequester,
+    cleaning: Boolean,
+    onSettings: () -> Unit,
+    onClean: () -> Unit,
+) {
+    val th = LocalTheme.current
     val ctx = LocalContext.current
     val conn by produceState(readConn(ctx)) { while (true) { value = readConn(ctx); delay(4000) } }
-    val now by produceState(Date()) { while (true) { value = Date(); delay(2000) } }
-    val timeFmt = if (state.clock24) "HH:mm" else "h:mm a"
+    val secs = state[S.SECONDS]
+    val now by produceState(Date(), secs) {
+        val wait = if (secs) 1000L else 2000L
+        while (true) { value = Date(); delay(wait) }
+    }
+    val timeFmt = when {
+        state[S.CLOCK24] && secs -> "HH:mm:ss"
+        state[S.CLOCK24] -> "HH:mm"
+        secs -> "h:mm:ss a"
+        else -> "h:mm a"
+    }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 28.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = state[S.BAR_X].dp, vertical = state[S.BAR_Y].dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (state.showWifi) Pill("Wi-Fi", conn.wifi, accent)
-            if (state.showEth) Pill("Ethernet", conn.eth, accent)
-            if (state.showBt) Pill("Bluetooth", conn.bt, accent)
+            if (state[S.WIFI]) Pill("Wi-Fi", conn.wifi, state[S.PILL_SIZE])
+            if (state[S.ETH]) Pill("Ethernet", conn.eth, state[S.PILL_SIZE])
+            if (state[S.BT]) Pill("Bluetooth", conn.bt, state[S.PILL_SIZE])
         }
-        Column(horizontalAlignment = Alignment.End) {
-            T(SimpleDateFormat(timeFmt, Locale.getDefault()).format(now), 34, bold = true)
-            if (state.showDate) {
-                T(SimpleDateFormat("EEEE d 'de' MMMM", Locale.getDefault()).format(now), 15, color = Muted)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (state[S.SHOW_CLEAN]) {
+                ToolButton(if (cleaning) "Limpiando…" else "Limpiar memoria", state[S.BTN_SIZE], onClick = onClean)
+            }
+            ToolButton("⚙  Ajustes", state[S.BTN_SIZE], requester = settingsReq, onClick = onSettings)
+            Column(horizontalAlignment = Alignment.End) {
+                T(SimpleDateFormat(timeFmt, Locale.getDefault()).format(now), state[S.CLOCK_SIZE], bold = true)
+                if (state[S.DATE]) {
+                    T(
+                        SimpleDateFormat("EEEE d 'de' MMMM", Locale.getDefault()).format(now),
+                        state[S.DATE_SIZE], color = th.muted
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun AppMenu(app: AppInfo, state: LauncherState, accent: Color, onClose: () -> Unit) {
+fun AppMenu(app: AppInfo, state: LauncherState, onClose: () -> Unit) {
     val ctx = LocalContext.current
+    val th = LocalTheme.current
+    val accent = th.accent
     val favs = state.favorites
     val isFav = app.pkg in favs
     var renaming by remember { mutableStateOf(false) }
@@ -236,7 +546,7 @@ fun AppMenu(app: AppInfo, state: LauncherState, accent: Color, onClose: () -> Un
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.width(440.dp).clip(shape).background(Color(0xFF1B1E27)).padding(20.dp),
+            Modifier.width(440.dp).clip(shape).background(th.panel).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             T(state.label(app.pkg, app.label), 22, bold = true, modifier = Modifier.padding(bottom = 10.dp))
@@ -246,8 +556,8 @@ fun AppMenu(app: AppInfo, state: LauncherState, accent: Color, onClose: () -> Un
                 LaunchedEffect(Unit) { delay(100); runCatching { fr.requestFocus() } }
                 BasicTextField(
                     value = text, onValueChange = { text = it }, singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
-                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(color = th.text, fontSize = 20.sp),
+                    cursorBrush = SolidColor(th.text),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         state.rename(app.pkg, if (text == app.label) "" else text); onClose()
@@ -255,7 +565,7 @@ fun AppMenu(app: AppInfo, state: LauncherState, accent: Color, onClose: () -> Un
                     modifier = Modifier.fillMaxWidth().focusRequester(fr)
                         .border(2.dp, accent, RoundedCornerShape(12.dp)).padding(14.dp)
                 )
-                T("Confirma con el teclado. Vacío = nombre original.", 13, color = Muted, modifier = Modifier.padding(top = 8.dp))
+                T("Confirma con el teclado. Vacío = nombre original.", 13, color = th.muted, modifier = Modifier.padding(top = 8.dp))
             } else {
                 val actions = buildList<Pair<String, () -> Unit>> {
                     add((if (isFav) "Quitar de favoritos" else "Añadir a favoritos") to {

@@ -20,6 +20,14 @@ object Wallpapers {
         "Bosque" to listOf(Color(0xFF0D1F17), Color(0xFF2F5D3A)),
         "Violeta" to listOf(Color(0xFF1A1033), Color(0xFF5A3E9B)),
         "Grafito" to listOf(Color(0xFF101114), Color(0xFF3A3D45)),
+        "Océano" to listOf(Color(0xFF021B2E), Color(0xFF0A6C9B)),
+        "Cereza" to listOf(Color(0xFF2A0A14), Color(0xFFB02A4B)),
+        "Dorado" to listOf(Color(0xFF241A05), Color(0xFFC79A2B)),
+        "Hielo" to listOf(Color(0xFF14212E), Color(0xFF8FB8D6)),
+        "Esmeralda" to listOf(Color(0xFF04201A), Color(0xFF1FA67A)),
+        "Fuego" to listOf(Color(0xFF1C0A05), Color(0xFFE2571E)),
+        "Medianoche" to listOf(Color(0xFF000000), Color(0xFF0E1B3D)),
+        "Negro" to listOf(Color(0xFF000000), Color(0xFF000000)),
     )
 
     /** Carpeta propia de la app: se puede llenar con adb o con un explorador de archivos. */

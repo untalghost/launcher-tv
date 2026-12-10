@@ -1,5 +1,6 @@
 package com.tvlauncher.app
 
+import android.app.ActivityManager
 import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
@@ -54,4 +55,19 @@ fun readConn(ctx: Context): Conn {
         eth = caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true,
         bt = bt
     )
+}
+
+/** Memoria disponible en MB. */
+fun freeMemMb(ctx: Context): Long {
+    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val mi = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(mi)
+    return mi.availMem / (1024L * 1024L)
+}
+
+/** Cierra los procesos en segundo plano de las demás apps (no toca la app que está en pantalla). */
+fun cleanMemory(ctx: Context) {
+    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    loadApps(ctx).forEach { runCatching { am.killBackgroundProcesses(it.pkg) } }
+    System.gc()
 }
