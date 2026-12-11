@@ -283,7 +283,10 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                                 .pointerInput(Unit) { detectTapGestures { openDrawer() } },
                             contentAlignment = Alignment.Center
                         ) {
-                            T("▼  Todas las apps", 14, color = theme.muted)
+                            BeatTitle(
+                                "▼  Todas las apps", state[S.DR_TITLE_SIZE], theme.title,
+                                state[S.DR_BEAT], state[S.DR_BEAT_SPEED], state[S.DR_BEAT_MOVE]
+                            )
                         }
                     }
                     Spacer(Modifier.height(state[S.FAV_BOTTOM].dp))
@@ -370,9 +373,10 @@ fun AllAppsWindow(
                         .background(th.muted.copy(alpha = 0.6f))
                 )
                 Spacer(Modifier.height(8.dp))
+                // Dentro de la ventana el título queda quieto; el latido es solo el de la pantalla principal.
                 BeatTitle(
                     "Todas las apps", state[S.DR_TITLE_SIZE], th.title,
-                    state[S.DR_BEAT], state[S.DR_BEAT_SPEED], state[S.DR_BEAT_MOVE]
+                    false, state[S.DR_BEAT_SPEED], state[S.DR_BEAT_MOVE]
                 )
                 Spacer(Modifier.height(8.dp))
             }

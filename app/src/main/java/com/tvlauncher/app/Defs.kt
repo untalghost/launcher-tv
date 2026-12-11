@@ -101,7 +101,7 @@ object S {
     val DR_RADIUS = IntDef("drRadius", "Redondeo de la ventana", 28, 0, 70, 2, " dp")
     val DR_SCRIM = IntDef("drScrim", "Oscurecer lo que queda detrás", 25, 0, 90, 5, "%")
     val DR_TITLE_SIZE = IntDef("drTitleSize", "Tamaño del título", 20, 12, 44, 1, " sp")
-    val DR_BEAT = BoolDef("drBeat", "Latido del título", true)
+    val DR_BEAT = BoolDef("drBeat", "Latido de Todas las apps (pantalla principal)", true)
     val DR_BEAT_SPEED = ChoiceDef("drBeatSpeed", "Velocidad del latido", 1, listOf("Lento", "Normal", "Rápido"))
     val DR_BEAT_MOVE = IntDef("drBeatMove", "Movimiento del latido", 3, 0, 14, 1, " dp")
     val DR_KEEP_BAR = BoolDef("drKeepBar", "Mantener barra superior visible", false)
