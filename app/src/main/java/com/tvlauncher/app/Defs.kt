@@ -104,6 +104,7 @@ object S {
     val DR_BEAT = BoolDef("drBeat", "Latido del título", true)
     val DR_BEAT_SPEED = ChoiceDef("drBeatSpeed", "Velocidad del latido", 1, listOf("Lento", "Normal", "Rápido"))
     val DR_BEAT_MOVE = IntDef("drBeatMove", "Movimiento del latido", 3, 0, 14, 1, " dp")
+    val DR_KEEP_BAR = BoolDef("drKeepBar", "Mantener barra superior visible", false)
     val DR_ANIM = IntDef("drAnim", "Duración de la animación", 350, 100, 900, 50, " ms")
 }
 
@@ -131,7 +132,7 @@ val Categories: List<Category> = listOf(
         "Ventana Todas las apps",
         listOf(
             S.DR_COLS, S.DR_ICON, S.DR_NAMES, S.DR_W, S.DR_H, S.DR_RADIUS, S.DR_SCRIM,
-            S.DR_TITLE_SIZE, S.DR_BEAT, S.DR_BEAT_SPEED, S.DR_BEAT_MOVE, S.DR_ANIM
+            S.DR_TITLE_SIZE, S.DR_BEAT, S.DR_BEAT_SPEED, S.DR_BEAT_MOVE, S.DR_KEEP_BAR, S.DR_ANIM
         )
     ),
 )

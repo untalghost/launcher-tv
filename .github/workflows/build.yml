@@ -23,8 +23,11 @@ jobs:
         with:
           gradle-version: 8.7
 
+      - name: Número de versión
+        run: echo "VCODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+
       - name: Compilar
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug -Pvcode=$VCODE --stacktrace
 
       - name: Guardar APK como artefacto
         uses: actions/upload-artifact@v4
@@ -37,4 +40,5 @@ jobs:
         with:
           tag_name: latest
           name: Launcher TV (última versión)
+          body: "build=${{ env.VCODE }}"
           files: app/build/outputs/apk/debug/app-debug.apk

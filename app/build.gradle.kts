@@ -11,10 +11,19 @@ android {
         applicationId = "com.tvlauncher.app"
         minSdk = 21
         targetSdk = 34
-        versionCode = 2
+        versionCode = (project.findProperty("vcode") as String?)?.toIntOrNull() ?: 2
         versionName = "1.1"
     }
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("launcher.jks")
+            storePassword = "launcher123"
+            keyAlias = "launcher"
+            keyPassword = "launcher123"
+        }
+    }
     buildTypes {
+        getByName("debug") { signingConfig = signingConfigs.getByName("fixed") }
         release { isMinifyEnabled = false }
     }
     compileOptions {

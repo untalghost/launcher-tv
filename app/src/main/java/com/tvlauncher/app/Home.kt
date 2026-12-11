@@ -114,7 +114,6 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     var drawerOpen by remember { mutableStateOf(false) }
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     var anyFocus by remember { mutableStateOf(true) }
-    var returnTo by remember { mutableStateOf<FocusRequester?>(null) }
     var cleaning by remember { mutableStateOf(false) }
 
     val firstFocus = remember { FocusRequester() }
@@ -125,22 +124,27 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
         if (drawerOpen) 1f else 0f, tween(state[S.DR_ANIM]), label = "drawer"
     )
 
+    // Devuelve el foco al lugar correcto: ventana de apps si está abierta, y si no, siempre a Favoritos.
     suspend fun restoreFocus() {
         delay(150)
-        val target = mem.last ?: firstFocus
-        val ok = runCatching { target.requestFocus() }.isSuccess
-        if (!ok) runCatching { firstFocus.requestFocus() }
+        if (showSettings) return
+        if (drawerOpen) {
+            runCatching { drawerFirst.requestFocus() }
+            return
+        }
+        val favTarget = mem.lastFav ?: firstFocus
+        val ok = runCatching { favTarget.requestFocus() }.isSuccess
+        if (!ok && runCatching { firstFocus.requestFocus() }.isFailure) {
+            runCatching { settingsReq.requestFocus() }
+        }
     }
 
     fun openDrawer() {
         if (drawerOpen || showSettings) return
-        returnTo = mem.last
         drawerOpen = true
     }
 
     fun openSettings() {
-        returnTo = settingsReq
-        mem.last = settingsReq
         showSettings = true
     }
 
@@ -176,7 +180,6 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
             delay(250)
             runCatching { drawerFirst.requestFocus() }
         } else if (!drawerOpen && !showSettings) {
-            returnTo?.let { mem.last = it }
             restoreFocus()
         }
     }
@@ -190,17 +193,14 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     LaunchedEffect(resumeTick) {
         if (resumeTick > 0) {
             delay(300)
-            if (!anyFocus && menuApp == null && !showSettings) restoreFocus()
+            if (!anyFocus && menuApp == null) restoreFocus()
         }
     }
     // Red de seguridad: si por cualquier motivo nada tiene el foco, se lo devolvemos.
     LaunchedEffect(anyFocus, showSettings, drawerOpen, menuApp) {
         if (!anyFocus && menuApp == null) {
             delay(400)
-            if (!anyFocus) {
-                if (drawerOpen && !showSettings) runCatching { drawerFirst.requestFocus() }
-                else if (!drawerOpen && !showSettings) restoreFocus()
-            }
+            if (!anyFocus) restoreFocus()
         }
     }
 
@@ -243,10 +243,13 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                         )
                     }
             ) {
-                TopBar(state, settingsReq, cleaning, onSettings = { openSettings() }, onClean = { clean() })
+                val keepBar = state[S.DR_KEEP_BAR]
+                Box(Modifier.graphicsLayer { alpha = if (keepBar) 1f else 1f - progress }) {
+                    TopBar(state, settingsReq, cleaning, onSettings = { openSettings() }, onClean = { clean() })
+                }
                 Spacer(Modifier.weight(1f))
                 Column(
-                    Modifier.onKeyEvent { ev ->
+                    Modifier.graphicsLayer { alpha = 1f - progress }.onKeyEvent { ev ->
                         if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
                             openDrawer(); true
                         } else false
@@ -267,6 +270,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                             AppItem(
                                 app, state, favStyle,
                                 requester = if (idx == 0) firstFocus else null,
+                                favorite = true,
                                 onLaunch = { launchApp(it) }, onMenu = { menuApp = it }
                             )
                         }
@@ -434,6 +438,7 @@ fun AppItem(
     app: AppInfo, state: LauncherState, style: TileStyle,
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
+    favorite: Boolean = false,
     onLaunch: (AppInfo) -> Unit, onMenu: (AppInfo) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -442,7 +447,7 @@ fun AppItem(
     }
     AppTile(
         state.label(app.pkg, app.label), style, icon,
-        modifier = modifier, requester = requester,
+        modifier = modifier, requester = requester, favorite = favorite,
         onClick = { onLaunch(app) }, onMenu = { onMenu(app) }
     )
 }

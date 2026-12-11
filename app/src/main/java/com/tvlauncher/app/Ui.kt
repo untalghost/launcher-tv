@@ -72,7 +72,11 @@ val LocalTheme = compositionLocalOf {
 }
 
 /** Recuerda qué elemento tenía el foco para devolvérselo al volver de un panel. */
-class FocusMemory { var last: FocusRequester? = null }
+class FocusMemory {
+    var last: FocusRequester? = null
+    /** Último icono de Favoritos que tuvo el foco. */
+    var lastFav: FocusRequester? = null
+}
 
 val LocalFocusMemory = staticCompositionLocalOf { FocusMemory() }
 
@@ -156,6 +160,7 @@ fun AppTile(
     glyph: String? = null,
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
+    favorite: Boolean = false,
     onClick: () -> Unit,
     onMenu: (() -> Unit)? = null,
 ) {
@@ -174,7 +179,10 @@ fun AppTile(
             .width(style.size + 28.dp)
             .remoteKeys(onOk = onClick, onLong = onMenu)
             .focusRequester(fr)
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) mem.last = fr }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) { mem.last = fr; if (favorite) mem.lastFav = fr }
+            }
             .focusable()
             .pointerInput(Unit) {
                 detectTapGestures(onLongPress = { menu?.invoke() }, onTap = { tap() })

@@ -30,6 +30,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private fun yn(b: Boolean) = if (b) "Sí" else "No"
@@ -124,6 +126,39 @@ fun SettingsPanel(state: LauncherState, onClean: () -> Unit, onClose: () -> Unit
     var lastCat by remember { mutableIntStateOf(0) }
     var confirmReset by remember { mutableStateOf(false) }
     val first = remember(page) { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var updStatus by remember { mutableStateOf("Buscar") }
+    var updInfo by remember { mutableStateOf<Updater.Info?>(null) }
+    var updBusy by remember { mutableStateOf(false) }
+
+    fun onUpdate() {
+        if (updBusy) return
+        val info = updInfo
+        scope.launch {
+            updBusy = true
+            try {
+                if (info == null) {
+                    updStatus = "Buscando…"
+                    val latest = Updater.latest()
+                    if (latest.code > Updater.installedCode(ctx)) {
+                        updInfo = latest
+                        updStatus = "Hay una nueva: pulsa para instalar"
+                    } else {
+                        updStatus = "Ya tienes la última versión"
+                    }
+                } else {
+                    updStatus = "Descargando 0%"
+                    val apk = Updater.download(ctx, info.url) { updStatus = "Descargando $it%" }
+                    updStatus = "Instalando…"
+                    if (!Updater.install(ctx, apk)) updStatus = "Permite instalar y pulsa de nuevo"
+                }
+            } catch (e: Exception) {
+                updStatus = "Error: ${e.message}"
+            } finally {
+                updBusy = false
+            }
+        }
+    }
 
     BackHandler {
         when (val p = page) {
@@ -191,6 +226,9 @@ fun SettingsPanel(state: LauncherState, onClean: () -> Unit, onClose: () -> Unit
                                 }
                             }
                             item { SettingRow("Limpiar memoria ahora", "", accent) { onClean() } }
+                            item {
+                                SettingRow("Actualizar launcher (v${Updater.installedCode(ctx)})", updStatus, accent) { onUpdate() }
+                            }
                             item {
                                 SettingRow(
                                     "Restablecer todos los ajustes",
