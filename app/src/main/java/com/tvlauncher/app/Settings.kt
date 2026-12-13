@@ -125,6 +125,7 @@ fun SettingsPanel(state: LauncherState, onClean: () -> Unit, onClose: () -> Unit
     var page by remember { mutableStateOf<Page>(Page.Main) }
     var lastCat by remember { mutableIntStateOf(0) }
     var confirmReset by remember { mutableStateOf(false) }
+    var styleMsg by remember { mutableStateOf("") }
     val first = remember(page) { FocusRequester() }
     val scope = rememberCoroutineScope()
     var updStatus by remember { mutableStateOf("Buscar") }
@@ -218,6 +219,16 @@ fun SettingsPanel(state: LauncherState, onClean: () -> Unit, onClose: () -> Unit
                                         c.title, "›", accent,
                                         if (i == lastCat) Modifier.focusRequester(first) else Modifier
                                     ) { lastCat = i; page = Page.Cat(i) }
+                                }
+                            }
+                            item {
+                                SettingRow("Aplicar estilo Apple TV", if (styleMsg == "a") "Aplicado ✓" else "", accent) {
+                                    state.applyAppleTv(); styleMsg = "a"
+                                }
+                            }
+                            item {
+                                SettingRow("Aplicar estilo clásico", if (styleMsg == "c") "Aplicado ✓" else "", accent) {
+                                    state.applyClassic(); styleMsg = "c"
                                 }
                             }
                             item {

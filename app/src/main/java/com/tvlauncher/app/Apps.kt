@@ -41,6 +41,25 @@ fun appIcon(ctx: Context, pkg: String): ImageBitmap? {
     }.getOrNull()?.also { iconCache[pkg] = it }
 }
 
+private val bannerCache = ConcurrentHashMap<String, ImageBitmap>()
+private val noBanner: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+fun cachedBanner(pkg: String): ImageBitmap? = bannerCache[pkg]
+
+/** Imagen panorámica (banner) que las apps de Android TV declaran en su manifiesto. */
+fun appBanner(ctx: Context, app: AppInfo): ImageBitmap? {
+    bannerCache[app.pkg]?.let { return it }
+    if (app.pkg in noBanner) return null
+    val bmp = runCatching {
+        val pm = ctx.packageManager
+        val d = app.launch.component?.let { pm.getActivityInfo(it, 0).loadBanner(pm) }
+            ?: pm.getApplicationInfo(app.pkg, 0).loadBanner(pm)
+        d?.toBitmap(320, 180)?.asImageBitmap()
+    }.getOrNull()
+    if (bmp != null) bannerCache[app.pkg] = bmp else noBanner.add(app.pkg)
+    return bmp
+}
+
 data class Conn(val wifi: Boolean, val eth: Boolean, val bt: Boolean)
 
 fun readConn(ctx: Context): Conn {

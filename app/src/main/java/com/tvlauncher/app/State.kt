@@ -35,6 +35,20 @@ class LauncherState(ctx: Context) {
         e.apply()
     }
 
+    /** Estilo Apple TV = los valores por defecto de forma, animaciones y favoritos. */
+    fun applyAppleTv() {
+        reset(Categories[2].defs + Categories[3].defs + Categories[4].defs)
+    }
+
+    fun applyClassic() {
+        applyAppleTv()
+        this[S.SHAPE] = 0; this[S.ASPECT] = 0; this[S.ICON] = 96; this[S.RADIUS] = 18
+        this[S.GAP] = 8; this[S.PAD] = 8; this[S.SCALE] = 110; this[S.BORDER] = 3
+        this[S.NAME_MODE] = 1; this[S.NAME_SIZE] = 14
+        this[S.LIFT] = 0; this[S.GLOW] = false; this[S.SHEEN] = false; this[S.TILT] = false
+        this[S.FAV_POS] = 0; this[S.FAV_TITLE] = true; this[S.FAV_X] = 42
+    }
+
     // --- Favoritos, apps ocultas, nombres ---
     val hasFavorites: Boolean get() = m.containsKey("favorites")
     val favorites: List<String> get() = s("favorites", "").split(",").filter { it.isNotBlank() }

@@ -64,6 +64,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -83,15 +84,30 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-fun tileStyle(state: LauncherState, drawer: Boolean) = TileStyle(
-    size = (if (drawer) state[S.DR_ICON] else state[S.ICON]).dp,
-    radius = state[S.RADIUS].dp,
-    pad = state[S.PAD].dp,
-    scale = state[S.SCALE] / 100f,
-    border = state[S.BORDER].dp,
-    showName = if (drawer) state[S.DR_NAMES] else state[S.NAMES],
-    nameSize = state[S.NAME_SIZE],
-)
+fun tileStyle(state: LauncherState, drawer: Boolean): TileStyle {
+    val shape = state[S.SHAPE]
+    val base = listOf(1f, 5f / 3f, 16f / 9f, 0.75f)[state[S.ASPECT].coerceIn(0, 3)]
+    val aspect = if (shape in 2..6) 1f else base
+    return TileStyle(
+        size = (if (drawer) state[S.DR_ICON] else state[S.ICON]).dp,
+        aspect = aspect,
+        shape = shape,
+        radius = state[S.RADIUS].dp,
+        pad = state[S.PAD].dp,
+        scale = state[S.SCALE] / 100f,
+        border = state[S.BORDER].dp,
+        nameMode = if (drawer) (if (state[S.DR_NAMES]) 1 else 0) else state[S.NAME_MODE],
+        nameSize = state[S.NAME_SIZE],
+        iconAlpha = state[S.ICON_ALPHA] / 100f,
+        bg = state[S.ICON_BG],
+        banner = state[S.USE_BANNER] && state[S.ANIM] < 2,
+        glow = state[S.GLOW],
+        sheen = state[S.SHEEN],
+        tilt = state[S.TILT],
+        lift = state[S.LIFT].dp,
+        anim = state[S.ANIM],
+    )
+}
 
 @Composable
 fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
@@ -120,8 +136,10 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     val settingsReq = remember { FocusRequester() }
     val drawerFirst = remember { FocusRequester() }
 
+    val anim = state[S.ANIM]
+    val drawerMs = when (anim) { 2 -> 0; 1 -> minOf(state[S.DR_ANIM], 180); else -> state[S.DR_ANIM] }
     val progress by animateFloatAsState(
-        if (drawerOpen) 1f else 0f, tween(state[S.DR_ANIM]), label = "drawer"
+        if (drawerOpen) 1f else 0f, tween(drawerMs), label = "drawer"
     )
 
     // Devuelve el foco al lugar correcto: ventana de apps si está abierta, y si no, siempre a Favoritos.
@@ -220,6 +238,16 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
             Modifier
                 .fillMaxSize()
                 .background(Color.Black)
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown) {
+                        mem.dir = when (ev.key) {
+                            Key.DirectionRight -> 1
+                            Key.DirectionLeft -> -1
+                            else -> 0
+                        }
+                    }
+                    false
+                }
                 .onFocusChanged { anyFocus = it.hasFocus }
         ) {
             WallpaperLayer(state)
@@ -247,7 +275,8 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                 Box(Modifier.graphicsLayer { alpha = if (keepBar) 1f else 1f - progress }) {
                     TopBar(state, settingsReq, cleaning, onSettings = { openSettings() }, onClean = { clean() })
                 }
-                Spacer(Modifier.weight(1f))
+                val favPos = state[S.FAV_POS]
+                if (favPos != 2) Spacer(Modifier.weight(1f))
                 Column(
                     Modifier.graphicsLayer { alpha = 1f - progress }.onKeyEvent { ev ->
                         if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
@@ -285,12 +314,13 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                         ) {
                             BeatTitle(
                                 "▼  Todas las apps", state[S.DR_TITLE_SIZE], theme.title,
-                                state[S.DR_BEAT], state[S.DR_BEAT_SPEED], state[S.DR_BEAT_MOVE]
+                                state[S.DR_BEAT] && anim == 0, state[S.DR_BEAT_SPEED], state[S.DR_BEAT_MOVE]
                             )
                         }
                     }
                     Spacer(Modifier.height(state[S.FAV_BOTTOM].dp))
                 }
+                if (favPos != 0) Spacer(Modifier.weight(1f))
             }
 
             if (progress > 0.001f || drawerOpen) {
@@ -449,8 +479,13 @@ fun AppItem(
     val icon by produceState<ImageBitmap?>(cachedIcon(app.pkg), app.pkg) {
         if (value == null) value = withContext(Dispatchers.Default) { appIcon(ctx, app.pkg) }
     }
+    val banner by produceState<ImageBitmap?>(cachedBanner(app.pkg), app.pkg, style.banner, style.aspect) {
+        if (value == null && style.banner && style.aspect > 1.2f) {
+            value = withContext(Dispatchers.Default) { appBanner(ctx, app) }
+        }
+    }
     AppTile(
-        state.label(app.pkg, app.label), style, icon,
+        state.label(app.pkg, app.label), style, icon, banner = banner,
         modifier = modifier, requester = requester, favorite = favorite,
         onClick = { onLaunch(app) }, onMenu = { onMenu(app) }
     )
@@ -465,8 +500,9 @@ fun WallpaperLayer(state: LauncherState) {
         2 -> 3840
         else -> ctx.resources.displayMetrics.widthPixels.coerceIn(1280, 3840)
     }
-    val bmp by produceState<ImageBitmap?>(null, spec, maxW) {
-        value = if (spec.startsWith("grad:")) null else Wallpapers.load(ctx, spec, maxW)
+    val capped = if (state[S.ANIM] == 2) minOf(maxW, 1920) else maxW
+    val bmp by produceState<ImageBitmap?>(null, spec, capped) {
+        value = if (spec.startsWith("grad:")) null else Wallpapers.load(ctx, spec, capped)
     }
     val img = bmp
     if (img != null && !spec.startsWith("grad:")) {
