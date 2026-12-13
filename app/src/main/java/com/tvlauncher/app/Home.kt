@@ -130,11 +130,9 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     val hidden = state.hidden
     val favApps = state.favorites.mapNotNull { byPkg[it] }.filter { it.pkg !in hidden }
     val visible = apps.filter { it.pkg !in hidden }
-    // Estilo Apple TV: la primera fila son tus favoritos y después el resto.
-    val drawerApps = if (state[S.DR_STYLE] == 0) {
-        val favSet = favApps.map { it.pkg }.toSet()
-        favApps + visible.filter { it.pkg !in favSet }
-    } else visible
+    // Estilo Apple TV: arriba van tus favoritos tal cual (sin interacción) y abajo el resto de apps.
+    val favSet = favApps.map { it.pkg }.toSet()
+    val drawerApps = if (state[S.DR_STYLE] == 0) visible.filter { it.pkg !in favSet } else visible
 
     val theme = Theme(
         text = state[S.TEXT], muted = state[S.MUTED], accent = state[S.ACCENT],
@@ -345,7 +343,9 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
 
             if (progress > 0.001f || drawerOpen) {
                 AllAppsWindow(
-                    drawerApps, state, tileStyle(state, true), progress, drawerFirst,
+                    drawerApps,
+                    if (state[S.DR_STYLE] == 0) favApps else emptyList(),
+                    state, tileStyle(state, true), progress, drawerFirst,
                     enabled = !showSettings,
                     onClose = { if (!showSettings) drawerOpen = false },
                     onLaunch = { if (!showSettings) launchApp(it) },
@@ -368,6 +368,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
 @Composable
 fun AllAppsWindow(
     apps: List<AppInfo>,
+    favs: List<AppInfo>,
     state: LauncherState,
     style: TileStyle,
     progress: Float,
@@ -474,10 +475,11 @@ fun AllAppsWindow(
                 horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(gap)
             ) {
-                if (apple && apps.isNotEmpty()) {
-                    // Primera fila dentro de un recuadro de cristal, como en Apple TV.
-                    item(key = "top-row", span = { GridItemSpan(maxLineSpan) }) {
-                        Row(
+                if (apple && favs.isNotEmpty()) {
+                    // Tus favoritos, igual que estaban: solo se ven, no se pueden seleccionar.
+                    // Para usarlos hay que volver al inicio (Arriba o Atrás).
+                    item(key = "favorites-row", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(
                             Modifier
                                 .fillMaxWidth()
                                 .drawBehind {
@@ -492,30 +494,29 @@ fun AllAppsWindow(
                                         style = Stroke(width = 1.5.dp.toPx())
                                     )
                                 },
-                            horizontalArrangement = Arrangement.spacedBy(gap)
+                            verticalArrangement = Arrangement.spacedBy(gap)
                         ) {
-                            for (i in 0 until cols) {
-                                val app = apps.getOrNull(i)
-                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    if (app != null) {
-                                        AppItem(
-                                            app, state, tile,
-                                            requester = if (i == 0) firstReq else null,
-                                            modifier = Modifier.onFocusChanged { if (it.isFocused) focusedIdx = i },
-                                            onLaunch = onLaunch, onMenu = onMenu
-                                        )
+                            favs.chunked(cols).forEach { chunk ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                    for (i in 0 until cols) {
+                                        val app = chunk.getOrNull(i)
+                                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                            if (app != null) {
+                                                AppItem(
+                                                    app, state, tile,
+                                                    interactive = false,
+                                                    onLaunch = onLaunch, onMenu = onMenu
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    itemsIndexed(apps.drop(cols), key = { _, a -> a.pkg }) { j, app ->
-                        DrawerCell(app, j + cols, state, tile, firstReq, { focusedIdx = it }, onLaunch, onMenu)
-                    }
-                } else {
-                    itemsIndexed(apps, key = { _, a -> a.pkg }) { idx, app ->
-                        DrawerCell(app, idx, state, tile, firstReq, { focusedIdx = it }, onLaunch, onMenu)
-                    }
+                }
+                itemsIndexed(apps, key = { _, a -> a.pkg }) { idx, app ->
+                    DrawerCell(app, idx, state, tile, firstReq, { focusedIdx = it }, onLaunch, onMenu)
                 }
             }
         }
@@ -577,6 +578,7 @@ fun AppItem(
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
     favorite: Boolean = false,
+    interactive: Boolean = true,
     onLaunch: (AppInfo) -> Unit, onMenu: (AppInfo) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -590,7 +592,7 @@ fun AppItem(
     }
     AppTile(
         state.label(app.pkg, app.label), style, icon, banner = banner,
-        modifier = modifier, requester = requester, favorite = favorite,
+        modifier = modifier, requester = requester, favorite = favorite, interactive = interactive,
         onClick = { onLaunch(app) }, onMenu = { onMenu(app) }
     )
 }

@@ -230,6 +230,7 @@ fun AppTile(
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
     favorite: Boolean = false,
+    interactive: Boolean = true,
     onClick: () -> Unit,
     onMenu: (() -> Unit)? = null,
 ) {
@@ -274,16 +275,21 @@ fun AppTile(
     Column(
         modifier
             .width(w + room * 2)
-            .remoteKeys(onOk = onClick, onLong = onMenu)
-            .focusRequester(fr)
-            .onFocusChanged {
-                focused = it.isFocused
-                if (it.isFocused) { mem.last = fr; if (favorite) mem.lastFav = fr }
-            }
-            .focusable()
-            .pointerInput(Unit) {
-                detectTapGestures(onLongPress = { menu?.invoke() }, onTap = { tap() })
-            }
+            .then(
+                if (interactive) {
+                    Modifier
+                        .remoteKeys(onOk = onClick, onLong = onMenu)
+                        .focusRequester(fr)
+                        .onFocusChanged {
+                            focused = it.isFocused
+                            if (it.isFocused) { mem.last = fr; if (favorite) mem.lastFav = fr }
+                        }
+                        .focusable()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { menu?.invoke() }, onTap = { tap() })
+                        }
+                } else Modifier
+            )
             .padding(start = room, end = room, top = room + style.lift, bottom = room),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
