@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -177,6 +178,18 @@ fun SettingsPanel(
     }
     LaunchedEffect(page) { delay(150); runCatching { first.requestFocus() } }
 
+    // Si el foco se pierde dentro de Ajustes (por ejemplo al desplazar listas largas), se recupera solo.
+    var panelFocus by remember { mutableStateOf(true) }
+    LaunchedEffect(panelFocus, page) {
+        if (!panelFocus) {
+            repeat(10) {
+                delay(150)
+                if (panelFocus) return@LaunchedEffect
+                runCatching { first.requestFocus() }
+            }
+        }
+    }
+
     // Vista previa en vivo: la ventana "Todas las apps" se abre sola mientras la editas
     // y se cierra al salir de esa categoría (los ajustes se quedan abiertos).
     val wantPreview = when (val p = page) {
@@ -206,7 +219,9 @@ fun SettingsPanel(
     Row(Modifier.fillMaxSize()) {
         Spacer(Modifier.weight(1f))
         Column(
-            Modifier.width(580.dp).fillMaxHeight().background(th.panel).padding(32.dp)
+            Modifier.width(580.dp).fillMaxHeight().background(th.panel)
+                .onFocusChanged { panelFocus = it.hasFocus }
+                .padding(32.dp)
         ) {
             T(title, 28, bold = true, modifier = Modifier.padding(bottom = 12.dp))
 

@@ -1,6 +1,7 @@
 package com.tvlauncher.app
 
 import android.content.Intent
+import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
@@ -52,8 +53,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -65,10 +64,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -125,7 +126,10 @@ fun tileStyle(state: LauncherState, drawer: Boolean): TileStyle {
 fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val apps = remember(resumeTick) { loadApps(ctx) }
+    // La lista de apps se lee en segundo plano para no congelar la pantalla al volver de otra app.
+    val apps by produceState(emptyList<AppInfo>(), resumeTick) {
+        value = withContext(Dispatchers.Default) { loadApps(ctx) }
+    }
     val byPkg = remember(apps) { apps.associateBy { it.pkg } }
     val hidden = state.hidden
     val favApps = state.favorites.mapNotNull { byPkg[it] }.filter { it.pkg !in hidden }
@@ -157,18 +161,32 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
         if (drawerOpen) 1f else 0f, tween(drawerMs), label = "drawer"
     )
 
-    // Devuelve el foco al lugar correcto: ventana de apps si está abierta, y si no, siempre a Favoritos.
-    suspend fun restoreFocus() {
-        delay(150)
-        if (showSettings) return
-        if (drawerOpen) {
-            runCatching { drawerFirst.requestFocus() }
-            return
+    // La ventana sigue compuesta mientras dura la animación de cierre y luego se libera (ahorra RAM).
+    var drawerVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(drawerOpen) {
+        if (drawerOpen) drawerVisible = true
+        else {
+            delay(drawerMs + 80L)
+            if (!drawerOpen) drawerVisible = false
         }
-        val favTarget = mem.lastFav ?: firstFocus
-        val ok = runCatching { favTarget.requestFocus() }.isSuccess
-        if (!ok && runCatching { firstFocus.requestFocus() }.isFailure) {
-            runCatching { settingsReq.requestFocus() }
+    }
+
+    // Devuelve el foco al lugar correcto: ventana de apps si está abierta, y si no, siempre a Favoritos.
+    // Reintenta varias veces: en TVs lentas los iconos tardan en aparecer y un solo intento no basta.
+    suspend fun restoreFocus() {
+        for (attempt in 0 until 12) {
+            delay(if (attempt == 0) 150L else 120L)
+            if (showSettings || menuApp != null) return
+            if (attempt > 0 && anyFocus) return
+            if (drawerOpen) {
+                runCatching { drawerFirst.requestFocus() }
+            } else {
+                val favTarget = mem.lastFav ?: firstFocus
+                val ok = runCatching { favTarget.requestFocus() }.isSuccess
+                if (!ok && runCatching { firstFocus.requestFocus() }.isFailure) {
+                    runCatching { settingsReq.requestFocus() }
+                }
+            }
         }
     }
 
@@ -209,12 +227,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
 
     // Foco: al abrir o cerrar paneles siempre se le devuelve el foco a algo, así el control nunca se "apaga".
     LaunchedEffect(showSettings, drawerOpen) {
-        if (drawerOpen && !showSettings) {
-            delay(250)
-            runCatching { drawerFirst.requestFocus() }
-        } else if (!drawerOpen && !showSettings) {
-            restoreFocus()
-        }
+        if (!showSettings) restoreFocus()
     }
     LaunchedEffect(homeTick) {
         if (homeTick > 0) {
@@ -232,7 +245,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     // Red de seguridad: si por cualquier motivo nada tiene el foco, se lo devolvemos.
     LaunchedEffect(anyFocus, showSettings, drawerOpen, menuApp) {
         if (!anyFocus && menuApp == null) {
-            delay(400)
+            delay(300)
             if (!anyFocus) restoreFocus()
         }
     }
@@ -273,7 +286,8 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
         ) {
             WallpaperLayer(
                 state,
-                blur = if (state[S.DR_BLUR] && anim < 2 && state[S.DR_STYLE] == 0) 22.dp * progress else 0.dp
+                blurMax = if (state[S.DR_BLUR] && anim < 2 && state[S.DR_STYLE] == 0) 22.dp else 0.dp,
+                progress = { progress }
             )
 
             Column(
@@ -281,7 +295,8 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                     .fillMaxSize()
                     .focusProperties { canFocus = homeActive }
                     .onKeyEvent { ev ->
-                        if (favApps.isEmpty() && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                        if (favApps.isEmpty() && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown &&
+                            ev.nativeKeyEvent.repeatCount == 0) {
                             openDrawer(); true
                         } else false
                     }
@@ -303,7 +318,8 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                 if (favPos != 2) Spacer(Modifier.weight(1f))
                 Column(
                     Modifier.graphicsLayer { alpha = 1f - progress }.onKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown &&
+                            ev.nativeKeyEvent.repeatCount == 0) {
                             openDrawer(); true
                         } else false
                     }
@@ -347,11 +363,11 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                 if (favPos != 0) Spacer(Modifier.weight(1f))
             }
 
-            if (progress > 0.001f || drawerOpen) {
+            if (drawerVisible || drawerOpen) {
                 AllAppsWindow(
                     drawerApps,
                     if (state[S.DR_STYLE] == 0) favApps else emptyList(),
-                    state, tileStyle(state, true), progress, drawerFirst,
+                    state, tileStyle(state, true), { progress }, drawerFirst,
                     enabled = !showSettings && drawerOpen,
                     onClose = { if (!showSettings) drawerOpen = false },
                     onLaunch = { if (!showSettings) launchApp(it) },
@@ -377,7 +393,7 @@ fun AllAppsWindow(
     favs: List<AppInfo>,
     state: LauncherState,
     style: TileStyle,
-    progress: Float,
+    progress: () -> Float,
     firstReq: FocusRequester,
     enabled: Boolean,
     onClose: () -> Unit,
@@ -408,7 +424,9 @@ fun AllAppsWindow(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (state[S.DR_SCRIM] / 100f) * progress))
+                .drawBehind {
+                    drawRect(Color.Black.copy(alpha = (state[S.DR_SCRIM] / 100f) * progress()))
+                }
                 .pointerInput(Unit) { detectTapGestures { onClose() } }
         )
         Column(
@@ -417,13 +435,14 @@ fun AllAppsWindow(
                 .fillMaxWidth(state[S.DR_W] / 100f)
                 .then(if (apple) Modifier.fillMaxHeight() else Modifier.fillMaxHeight(state[S.DR_H] / 100f))
                 .graphicsLayer {
+                    val pr = progress()
                     if (apple) {
-                        alpha = progress
-                        val sc = 0.94f + 0.06f * progress
+                        alpha = pr
+                        val sc = 0.94f + 0.06f * pr
                         scaleX = sc
                         scaleY = sc
                     } else {
-                        translationY = (1f - progress) * size.height
+                        translationY = (1f - pr) * size.height
                     }
                 }
                 .then(
@@ -558,6 +577,13 @@ private fun DrawerCell(
 /** Título centrado que late (cambia de brillo y sube un poco) pero nunca cambia de tamaño. */
 @Composable
 fun BeatTitle(text: String, size: Int, color: Color, beat: Boolean, speed: Int, move: Int) {
+    if (!beat) {
+        // Sin latido no se crea ninguna animación infinita (ahorra CPU en TVs lentas).
+        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+            T(text, size, color = color, bold = true)
+        }
+        return
+    }
     val period = when (speed) { 0 -> 2000; 1 -> 1300; else -> 850 }
     val inf = rememberInfiniteTransition(label = "beat")
     val v by inf.animateFloat(
@@ -614,11 +640,17 @@ fun AppItem(
     )
 }
 
-private fun Modifier.blurIf(r: Dp): Modifier =
-    if (r.value > 0.5f) this.blur(r, BlurredEdgeTreatment.Unbounded) else this
+/** Desenfoque del fondo (Android 12+). Se calcula al dibujar, sin recomponer la pantalla. */
+private fun Modifier.blurLayer(maxBlur: Dp, progress: () -> Float): Modifier =
+    if (Build.VERSION.SDK_INT >= 31 && maxBlur.value > 0f) {
+        this.graphicsLayer {
+            val r = maxBlur.toPx() * progress()
+            renderEffect = if (r > 0.5f) BlurEffect(r, r, TileMode.Clamp) else null
+        }
+    } else this
 
 @Composable
-fun WallpaperLayer(state: LauncherState, blur: Dp = 0.dp) {
+fun WallpaperLayer(state: LauncherState, blurMax: Dp = 0.dp, progress: () -> Float = { 0f }) {
     val ctx = LocalContext.current
     val spec = state.wallpaper
     val maxW = when (state[S.WP_RES]) {
@@ -632,10 +664,10 @@ fun WallpaperLayer(state: LauncherState, blur: Dp = 0.dp) {
     }
     val img = bmp
     if (img != null && !spec.startsWith("grad:")) {
-        Image(img, null, Modifier.fillMaxSize().blurIf(blur), contentScale = ContentScale.Crop)
+        Image(img, null, Modifier.fillMaxSize().blurLayer(blurMax, progress), contentScale = ContentScale.Crop)
     } else {
         val idx = (spec.removePrefix("grad:").toIntOrNull() ?: 0).coerceIn(0, Wallpapers.gradients.lastIndex)
-        Box(Modifier.fillMaxSize().blurIf(blur).background(Brush.verticalGradient(Wallpapers.gradients[idx].second)))
+        Box(Modifier.fillMaxSize().blurLayer(blurMax, progress).background(Brush.verticalGradient(Wallpapers.gradients[idx].second)))
     }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = state[S.DIM] / 100f)))
 }
