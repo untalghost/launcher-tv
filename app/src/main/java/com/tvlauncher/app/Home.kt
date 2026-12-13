@@ -311,7 +311,20 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                     }
             ) {
                 val keepBar = state[S.DR_KEEP_BAR]
-                Box(Modifier.graphicsLayer { alpha = if (keepBar) 1f else 1f - progress }) {
+                Box(
+                    Modifier
+                        .graphicsLayer { alpha = if (keepBar) 1f else 1f - progress }
+                        .onKeyEvent { ev ->
+                            // Abajo desde los botones de arriba: el foco baja directo al último favorito usado.
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && favApps.isNotEmpty()) {
+                                val target = mem.lastFav ?: firstFocus
+                                if (runCatching { target.requestFocus() }.isFailure) {
+                                    runCatching { firstFocus.requestFocus() }
+                                }
+                                true
+                            } else false
+                        }
+                ) {
                     TopBar(state, settingsReq, cleaning, onSettings = { openSettings() }, onClean = { clean() })
                 }
                 val favPos = state[S.FAV_POS]
