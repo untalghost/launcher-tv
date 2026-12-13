@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -80,6 +82,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -150,6 +153,9 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     var anyFocus by remember { mutableStateOf(true) }
     var cleaning by remember { mutableStateOf(false) }
+    var favHasFocus by remember { mutableStateOf(false) }
+    val favNonEmpty by rememberUpdatedState(favApps.isNotEmpty())
+    val focusManager = LocalFocusManager.current
 
     val firstFocus = remember { FocusRequester() }
     val settingsReq = remember { FocusRequester() }
@@ -171,21 +177,33 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
         }
     }
 
+    // Pone el foco en Favoritos y comprueba que de verdad llegó (si el icono recordado ya no existe, usa el primero).
+    suspend fun focusFavorites() {
+        for (i in 0 until 8) {
+            if (i == 3) mem.lastFav = null
+            runCatching { (mem.lastFav ?: firstFocus).requestFocus() }
+            delay(70)
+            if (favHasFocus) return
+        }
+        focusManager.moveFocus(FocusDirection.Down)
+    }
+
     // Devuelve el foco al lugar correcto: ventana de apps si está abierta, y si no, siempre a Favoritos.
     // Reintenta varias veces: en TVs lentas los iconos tardan en aparecer y un solo intento no basta.
     suspend fun restoreFocus() {
-        for (attempt in 0 until 12) {
+        for (attempt in 0 until 14) {
             delay(if (attempt == 0) 150L else 120L)
             if (showSettings || menuApp != null) return
-            if (attempt > 0 && anyFocus) return
             if (drawerOpen) {
+                if (anyFocus) return
                 runCatching { drawerFirst.requestFocus() }
+            } else if (favNonEmpty) {
+                if (favHasFocus) return
+                if (attempt == 4) mem.lastFav = null
+                runCatching { (mem.lastFav ?: firstFocus).requestFocus() }
             } else {
-                val favTarget = mem.lastFav ?: firstFocus
-                val ok = runCatching { favTarget.requestFocus() }.isSuccess
-                if (!ok && runCatching { firstFocus.requestFocus() }.isFailure) {
-                    runCatching { settingsReq.requestFocus() }
-                }
+                if (attempt > 0 && anyFocus) return
+                runCatching { settingsReq.requestFocus() }
             }
         }
     }
@@ -228,6 +246,10 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     // Foco: al abrir o cerrar paneles siempre se le devuelve el foco a algo, así el control nunca se "apaga".
     LaunchedEffect(showSettings, drawerOpen) {
         if (!showSettings) restoreFocus()
+    }
+    // Al cerrar el menú de una app (por ejemplo tras ocultarla o quitarla de favoritos) se revisa el foco.
+    LaunchedEffect(menuApp) {
+        if (menuApp == null && !showSettings) restoreFocus()
     }
     LaunchedEffect(homeTick) {
         if (homeTick > 0) {
@@ -317,10 +339,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                         .onKeyEvent { ev ->
                             // Abajo desde los botones de arriba: el foco baja directo al último favorito usado.
                             if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && favApps.isNotEmpty()) {
-                                val target = mem.lastFav ?: firstFocus
-                                if (runCatching { target.requestFocus() }.isFailure) {
-                                    runCatching { firstFocus.requestFocus() }
-                                }
+                                scope.launch { focusFavorites() }
                                 true
                             } else false
                         }
@@ -330,7 +349,9 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                 val favPos = state[S.FAV_POS]
                 if (favPos != 2) Spacer(Modifier.weight(1f))
                 Column(
-                    Modifier.graphicsLayer { alpha = 1f - progress }.onKeyEvent { ev ->
+                    Modifier.graphicsLayer { alpha = 1f - progress }
+                        .onFocusChanged { favHasFocus = it.hasFocus }
+                        .onKeyEvent { ev ->
                         if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown &&
                             ev.nativeKeyEvent.repeatCount == 0) {
                             openDrawer(); true

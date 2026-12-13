@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -247,6 +248,13 @@ fun AppTile(
         else -> snap()
     }
     val f by animateFloatAsState(if (focused) 1f else 0f, spec, label = "focus")
+    // Si el icono desaparece (ocultar, quitar de favoritos...), se olvida su "dirección de foco" para no apuntar a la nada.
+    DisposableEffect(fr) {
+        onDispose {
+            if (mem.lastFav === fr) mem.lastFav = null
+            if (mem.last === fr) mem.last = null
+        }
+    }
     val tilt = remember { Animatable(0f) }
     val sheen = remember { Animatable(0f) }
     LaunchedEffect(focused, style.anim) {
