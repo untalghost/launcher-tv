@@ -37,7 +37,7 @@ class LauncherState(ctx: Context) {
 
     /** Estilo Apple TV = los valores por defecto de forma, animaciones y favoritos. */
     fun applyAppleTv() {
-        reset(Categories[2].defs + Categories[3].defs + Categories[4].defs)
+        reset(Categories[2].defs + Categories[3].defs + Categories[4].defs + Categories[6].defs)
     }
 
     fun applyClassic() {
@@ -46,6 +46,7 @@ class LauncherState(ctx: Context) {
         this[S.GAP] = 8; this[S.PAD] = 8; this[S.SCALE] = 110; this[S.BORDER] = 3
         this[S.NAME_MODE] = 1; this[S.NAME_SIZE] = 14
         this[S.LIFT] = 0; this[S.GLOW] = false; this[S.SHEEN] = false; this[S.TILT] = false
+        this[S.DR_STYLE] = 1; this[S.DR_SCRIM] = 25; this[S.DR_COLS] = 6
         this[S.FAV_POS] = 0; this[S.FAV_TITLE] = true; this[S.FAV_X] = 42
     }
 

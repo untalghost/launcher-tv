@@ -119,13 +119,18 @@ object S {
     val BAR_Y = IntDef("barY", "Margen superior de la barra", 28, 0, 120, 4, " dp")
 
     // Todas las apps (ventana)
-    val DR_COLS = IntDef("drCols", "Columnas", 5, 3, 12, 1)
-    val DR_ICON = IntDef("drIcon", "Tamaño de iconos", 84, 48, 240, 8, " dp")
+    val DR_STYLE = ChoiceDef(
+        "drStyle", "Estilo de la ventana", 0,
+        listOf("Apple TV (pantalla completa)", "Hoja inferior (clásica)")
+    )
+    val DR_BLUR = BoolDef("drBlur", "Desenfocar el fondo (Android 12 o más)", true)
+    val DR_COLS = IntDef("drCols", "Columnas", 6, 3, 12, 1)
+    val DR_ICON = IntDef("drIcon", "Tamaño máximo de iconos", 96, 48, 240, 8, " dp")
     val DR_NAMES = BoolDef("drNames", "Mostrar nombres", true)
     val DR_W = IntDef("drW", "Ancho de la ventana", 100, 50, 100, 5, "%")
     val DR_H = IntDef("drH", "Alto de la ventana", 80, 40, 100, 5, "%")
     val DR_RADIUS = IntDef("drRadius", "Redondeo de la ventana", 28, 0, 70, 2, " dp")
-    val DR_SCRIM = IntDef("drScrim", "Oscurecer lo que queda detrás", 25, 0, 90, 5, "%")
+    val DR_SCRIM = IntDef("drScrim", "Oscurecer lo que queda detrás", 45, 0, 90, 5, "%")
     val DR_TITLE_SIZE = IntDef("drTitleSize", "Tamaño del título", 20, 12, 44, 1, " sp")
     val DR_KEEP_BAR = BoolDef("drKeepBar", "Mantener barra superior visible", false)
 }
@@ -158,7 +163,7 @@ val Categories: List<Category> = listOf(
     Category(
         "Ventana Todas las apps",
         listOf(
-            S.DR_COLS, S.DR_ICON, S.DR_NAMES, S.DR_W, S.DR_H, S.DR_RADIUS, S.DR_SCRIM,
+            S.DR_STYLE, S.DR_BLUR, S.DR_COLS, S.DR_ICON, S.DR_NAMES, S.DR_W, S.DR_H, S.DR_RADIUS, S.DR_SCRIM,
             S.DR_TITLE_SIZE, S.DR_KEEP_BAR
         )
     ),

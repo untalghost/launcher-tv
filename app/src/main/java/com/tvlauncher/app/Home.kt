@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -50,7 +52,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -96,7 +106,9 @@ fun tileStyle(state: LauncherState, drawer: Boolean): TileStyle {
         pad = state[S.PAD].dp,
         scale = state[S.SCALE] / 100f,
         border = state[S.BORDER].dp,
-        nameMode = if (drawer) (if (state[S.DR_NAMES]) 1 else 0) else state[S.NAME_MODE],
+        nameMode = if (!drawer) state[S.NAME_MODE]
+            else if (!state[S.DR_NAMES]) 0
+            else if (state[S.DR_STYLE] == 0) state[S.NAME_MODE] else 1,
         nameSize = state[S.NAME_SIZE],
         iconAlpha = state[S.ICON_ALPHA] / 100f,
         bg = state[S.ICON_BG],
@@ -118,6 +130,11 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     val hidden = state.hidden
     val favApps = state.favorites.mapNotNull { byPkg[it] }.filter { it.pkg !in hidden }
     val visible = apps.filter { it.pkg !in hidden }
+    // Estilo Apple TV: la primera fila son tus favoritos y después el resto.
+    val drawerApps = if (state[S.DR_STYLE] == 0) {
+        val favSet = favApps.map { it.pkg }.toSet()
+        favApps + visible.filter { it.pkg !in favSet }
+    } else visible
 
     val theme = Theme(
         text = state[S.TEXT], muted = state[S.MUTED], accent = state[S.ACCENT],
@@ -250,7 +267,10 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                 }
                 .onFocusChanged { anyFocus = it.hasFocus }
         ) {
-            WallpaperLayer(state)
+            WallpaperLayer(
+                state,
+                blur = if (state[S.DR_BLUR] && anim < 2 && state[S.DR_STYLE] == 0) 22.dp * progress else 0.dp
+            )
 
             Column(
                 Modifier
@@ -325,7 +345,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
 
             if (progress > 0.001f || drawerOpen) {
                 AllAppsWindow(
-                    visible, state, tileStyle(state, true), progress, drawerFirst,
+                    drawerApps, state, tileStyle(state, true), progress, drawerFirst,
                     enabled = !showSettings,
                     onClose = { if (!showSettings) drawerOpen = false },
                     onLaunch = { if (!showSettings) launchApp(it) },
@@ -358,13 +378,24 @@ fun AllAppsWindow(
     onMenu: (AppInfo) -> Unit,
 ) {
     val th = LocalTheme.current
+    val apple = state[S.DR_STYLE] == 0
     val cols = state[S.DR_COLS]
     val radius = state[S.DR_RADIUS].dp
     val gap = state[S.GAP].dp
     var focusedIdx by remember { mutableIntStateOf(0) }
     val gridState = rememberLazyGridState()
 
-    Box(Modifier.fillMaxSize().focusProperties { canFocus = enabled }) {
+    BoxWithConstraints(Modifier.fillMaxSize().focusProperties { canFocus = enabled }) {
+        // Los iconos se ajustan solos para que siempre quepan todas las columnas.
+        val winW = maxWidth * (state[S.DR_W] / 100f)
+        val padX = if (apple) 84.dp else 24.dp
+        val cell = (winW - padX * 2 - gap * (cols - 1)) / cols
+        val k = (style.scale - 1f) / 2f
+        val c = 6.dp + (if (style.glow && style.anim < 2) 14.dp else 0.dp)
+        val fit = (cell - c * 2) / (style.aspect + 2f * k)
+        val fitSize = if (fit.value < 24f) 24.dp else fit
+        val tile = if (fitSize < style.size) style.copy(size = fitSize) else style
+
         // Zona de fuera de la ventana: tocarla la cierra.
         Box(
             Modifier
@@ -376,11 +407,24 @@ fun AllAppsWindow(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(state[S.DR_W] / 100f)
-                .fillMaxHeight(state[S.DR_H] / 100f)
-                .graphicsLayer { translationY = (1f - progress) * size.height }
-                .clip(RoundedCornerShape(topStart = radius, topEnd = radius))
-                .background(th.drawer)
-                .pointerInput(Unit) { detectTapGestures { } }
+                .then(if (apple) Modifier.fillMaxHeight() else Modifier.fillMaxHeight(state[S.DR_H] / 100f))
+                .graphicsLayer {
+                    if (apple) {
+                        alpha = progress
+                        val sc = 0.94f + 0.06f * progress
+                        scaleX = sc
+                        scaleY = sc
+                    } else {
+                        translationY = (1f - progress) * size.height
+                    }
+                }
+                .then(
+                    if (apple) Modifier
+                    else Modifier
+                        .clip(RoundedCornerShape(topStart = radius, topEnd = radius))
+                        .background(th.drawer)
+                        .pointerInput(Unit) { detectTapGestures { } }
+                )
                 .onKeyEvent { ev ->
                     // Arriba desde la primera fila = salir de la ventana.
                     if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp && focusedIdx < cols) {
@@ -388,56 +432,108 @@ fun AllAppsWindow(
                     } else false
                 }
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        var total = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { total = 0f },
-                            onDragEnd = { if (total < -60f) onClose() },
-                            onDragCancel = { },
-                            onVerticalDrag = { _, dy -> total += dy }
-                        )
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(Modifier.height(10.dp))
-                Box(
+            if (!apple) {
+                Column(
                     Modifier
-                        .width(56.dp)
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(th.muted.copy(alpha = 0.6f))
-                )
-                Spacer(Modifier.height(8.dp))
-                // Dentro de la ventana el título queda quieto; el latido es solo el de la pantalla principal.
-                BeatTitle(
-                    "Todas las apps", state[S.DR_TITLE_SIZE], th.title,
-                    false, state[S.DR_BEAT_SPEED], state[S.DR_BEAT_MOVE]
-                )
-                Spacer(Modifier.height(8.dp))
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            var total = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { total = 0f },
+                                onDragEnd = { if (total < -60f) onClose() },
+                                onDragCancel = { },
+                                onVerticalDrag = { _, dy -> total += dy }
+                            )
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier
+                            .width(56.dp)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(th.muted.copy(alpha = 0.6f))
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    // Dentro de la ventana el título queda quieto; el latido es solo el de la pantalla principal.
+                    BeatTitle(
+                        "Todas las apps", state[S.DR_TITLE_SIZE], th.title,
+                        false, state[S.DR_BEAT_SPEED], state[S.DR_BEAT_MOVE]
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(
+                    start = padX, end = padX, top = if (apple) 56.dp else 12.dp, bottom = 40.dp
+                ),
                 horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(gap)
             ) {
-                itemsIndexed(apps, key = { _, a -> a.pkg }) { idx, app ->
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        AppItem(
-                            app, state, style,
-                            requester = if (idx == 0) firstReq else null,
-                            modifier = Modifier.onFocusChanged { if (it.isFocused) focusedIdx = idx },
-                            onLaunch = onLaunch, onMenu = onMenu
-                        )
+                if (apple && apps.isNotEmpty()) {
+                    // Primera fila dentro de un recuadro de cristal, como en Apple TV.
+                    item(key = "top-row", span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .drawBehind {
+                                    val px = 28.dp.toPx()
+                                    val py = 12.dp.toPx()
+                                    val r = CornerRadius(30.dp.toPx(), 30.dp.toPx())
+                                    val tl = Offset(-px, -py)
+                                    val sz = Size(size.width + 2 * px, size.height + 2 * py)
+                                    drawRoundRect(Color.White.copy(alpha = 0.10f), tl, sz, r)
+                                    drawRoundRect(
+                                        Color.White.copy(alpha = 0.22f), tl, sz, r,
+                                        style = Stroke(width = 1.5.dp.toPx())
+                                    )
+                                },
+                            horizontalArrangement = Arrangement.spacedBy(gap)
+                        ) {
+                            for (i in 0 until cols) {
+                                val app = apps.getOrNull(i)
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                    if (app != null) {
+                                        AppItem(
+                                            app, state, tile,
+                                            requester = if (i == 0) firstReq else null,
+                                            modifier = Modifier.onFocusChanged { if (it.isFocused) focusedIdx = i },
+                                            onLaunch = onLaunch, onMenu = onMenu
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    itemsIndexed(apps.drop(cols), key = { _, a -> a.pkg }) { j, app ->
+                        DrawerCell(app, j + cols, state, tile, firstReq, { focusedIdx = it }, onLaunch, onMenu)
+                    }
+                } else {
+                    itemsIndexed(apps, key = { _, a -> a.pkg }) { idx, app ->
+                        DrawerCell(app, idx, state, tile, firstReq, { focusedIdx = it }, onLaunch, onMenu)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DrawerCell(
+    app: AppInfo, idx: Int, state: LauncherState, tile: TileStyle, firstReq: FocusRequester,
+    onFocusIdx: (Int) -> Unit, onLaunch: (AppInfo) -> Unit, onMenu: (AppInfo) -> Unit,
+) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        AppItem(
+            app, state, tile,
+            requester = if (idx == 0) firstReq else null,
+            modifier = Modifier.onFocusChanged { if (it.isFocused) onFocusIdx(idx) },
+            onLaunch = onLaunch, onMenu = onMenu
+        )
     }
 }
 
@@ -499,8 +595,11 @@ fun AppItem(
     )
 }
 
+private fun Modifier.blurIf(r: Dp): Modifier =
+    if (r.value > 0.5f) this.blur(r, BlurredEdgeTreatment.Unbounded) else this
+
 @Composable
-fun WallpaperLayer(state: LauncherState) {
+fun WallpaperLayer(state: LauncherState, blur: Dp = 0.dp) {
     val ctx = LocalContext.current
     val spec = state.wallpaper
     val maxW = when (state[S.WP_RES]) {
@@ -514,10 +613,10 @@ fun WallpaperLayer(state: LauncherState) {
     }
     val img = bmp
     if (img != null && !spec.startsWith("grad:")) {
-        Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Image(img, null, Modifier.fillMaxSize().blurIf(blur), contentScale = ContentScale.Crop)
     } else {
         val idx = (spec.removePrefix("grad:").toIntOrNull() ?: 0).coerceIn(0, Wallpapers.gradients.lastIndex)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(Wallpapers.gradients[idx].second)))
+        Box(Modifier.fillMaxSize().blurIf(blur).background(Brush.verticalGradient(Wallpapers.gradients[idx].second)))
     }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = state[S.DIM] / 100f)))
 }
