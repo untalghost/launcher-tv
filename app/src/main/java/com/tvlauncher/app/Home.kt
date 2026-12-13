@@ -154,6 +154,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     var anyFocus by remember { mutableStateOf(true) }
     var cleaning by remember { mutableStateOf(false) }
     var favHasFocus by remember { mutableStateOf(false) }
+    var drawerHasFocus by remember { mutableStateOf(false) }
     val favNonEmpty by rememberUpdatedState(favApps.isNotEmpty())
     val focusManager = LocalFocusManager.current
 
@@ -195,7 +196,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
             delay(if (attempt == 0) 150L else 120L)
             if (showSettings || menuApp != null) return
             if (drawerOpen) {
-                if (anyFocus) return
+                if (drawerHasFocus) return
                 runCatching { drawerFirst.requestFocus() }
             } else if (favNonEmpty) {
                 if (favHasFocus) return
@@ -245,11 +246,14 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
 
     // Foco: al abrir o cerrar paneles siempre se le devuelve el foco a algo, así el control nunca se "apaga".
     LaunchedEffect(showSettings, drawerOpen) {
+        // Al abrir un panel el foco sale de Favoritos / de la ventana: se reinician los indicadores.
+        if (drawerOpen || showSettings) favHasFocus = false
+        if (!drawerOpen) drawerHasFocus = false
         if (!showSettings) restoreFocus()
     }
     // Al cerrar el menú de una app (por ejemplo tras ocultarla o quitarla de favoritos) se revisa el foco.
     LaunchedEffect(menuApp) {
-        if (menuApp == null && !showSettings) restoreFocus()
+        if (menuApp == null && !showSettings && !drawerOpen) restoreFocus()
     }
     LaunchedEffect(homeTick) {
         if (homeTick > 0) {
@@ -403,6 +407,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                     if (state[S.DR_STYLE] == 0) favApps else emptyList(),
                     state, tileStyle(state, true), { progress }, drawerFirst,
                     enabled = !showSettings && drawerOpen,
+                    onFocusState = { drawerHasFocus = it },
                     onClose = { if (!showSettings) drawerOpen = false },
                     onLaunch = { if (!showSettings) launchApp(it) },
                     onMenu = { if (!showSettings) menuApp = it }
@@ -430,6 +435,7 @@ fun AllAppsWindow(
     progress: () -> Float,
     firstReq: FocusRequester,
     enabled: Boolean,
+    onFocusState: (Boolean) -> Unit,
     onClose: () -> Unit,
     onLaunch: (AppInfo) -> Unit,
     onMenu: (AppInfo) -> Unit,
@@ -443,7 +449,12 @@ fun AllAppsWindow(
     var focusedIdx by remember { mutableIntStateOf(0) }
     val gridState = rememberLazyGridState()
 
-    BoxWithConstraints(Modifier.fillMaxSize().focusProperties { canFocus = enabled }) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .focusProperties { canFocus = enabled }
+            .onFocusChanged { onFocusState(it.hasFocus) }
+    ) {
         // Los iconos se ajustan solos para que siempre quepan todas las columnas.
         val winW = maxWidth * (state[S.DR_W] / 100f)
         val padX = if (apple) state[S.DR_PAD_X].dp else 24.dp
