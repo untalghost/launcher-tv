@@ -127,6 +127,18 @@ object S {
     val DR_COLS = IntDef("drCols", "Columnas", 6, 3, 12, 1)
     val DR_ICON = IntDef("drIcon", "Tamaño máximo de iconos", 96, 48, 240, 8, " dp")
     val DR_NAMES = BoolDef("drNames", "Mostrar nombres", true)
+    val DR_GAP_X = IntDef("drGapX", "Separación horizontal de iconos", 14, 0, 100, 2, " dp")
+    val DR_GAP_Y = IntDef("drGapY", "Separación vertical de iconos", 14, 0, 100, 2, " dp")
+    val DR_OFF_Y = IntDef("drOffY", "Subir (−) o bajar (+) los iconos", 0, -60, 200, 4, " dp")
+    val DR_PAD_X = IntDef("drPadX", "Margen lateral de la rejilla", 84, 0, 240, 4, " dp")
+    val DR_GLASS_FIT = ChoiceDef(
+        "drGlassFit", "Ancho del recuadro de favoritos", 1,
+        listOf("Toda la fila", "Ajustado a los favoritos")
+    )
+    val DR_GLASS_X = IntDef("drGlassX", "Margen lateral del recuadro", 14, 0, 60, 2, " dp")
+    val DR_GLASS_Y = IntDef("drGlassY", "Margen vertical del recuadro", 4, 0, 60, 2, " dp")
+    val DR_GLASS_R = IntDef("drGlassR", "Redondeo del recuadro", 24, 0, 60, 2, " dp")
+    val DR_GLASS_A = IntDef("drGlassA", "Opacidad del cristal (0 = oculto)", 10, 0, 60, 2, "%")
     val DR_W = IntDef("drW", "Ancho de la ventana", 100, 50, 100, 5, "%")
     val DR_H = IntDef("drH", "Alto de la ventana", 80, 40, 100, 5, "%")
     val DR_RADIUS = IntDef("drRadius", "Redondeo de la ventana", 28, 0, 70, 2, " dp")
@@ -163,7 +175,10 @@ val Categories: List<Category> = listOf(
     Category(
         "Ventana Todas las apps",
         listOf(
-            S.DR_STYLE, S.DR_BLUR, S.DR_COLS, S.DR_ICON, S.DR_NAMES, S.DR_W, S.DR_H, S.DR_RADIUS, S.DR_SCRIM,
+            S.DR_STYLE, S.DR_BLUR, S.DR_COLS, S.DR_ICON, S.DR_NAMES,
+            S.DR_GAP_X, S.DR_GAP_Y, S.DR_OFF_Y, S.DR_PAD_X,
+            S.DR_GLASS_FIT, S.DR_GLASS_X, S.DR_GLASS_Y, S.DR_GLASS_R, S.DR_GLASS_A,
+            S.DR_W, S.DR_H, S.DR_RADIUS, S.DR_SCRIM,
             S.DR_TITLE_SIZE, S.DR_KEEP_BAR
         )
     ),

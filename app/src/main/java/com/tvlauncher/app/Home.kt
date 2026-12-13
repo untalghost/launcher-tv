@@ -238,8 +238,9 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
     }
 
     CompositionLocalProvider(LocalTheme provides theme, LocalFocusMemory provides mem) {
-        BackHandler { }
-        BackHandler(enabled = drawerOpen && !showSettings) { drawerOpen = false }
+        // Un solo manejador de Atrás siempre activo: cierra Todas las apps al primer toque.
+        // (Ajustes tiene el suyo propio y tiene prioridad mientras está abierto.)
+        BackHandler { if (drawerOpen && !showSettings) drawerOpen = false }
 
         val favStyle = tileStyle(state, false)
         val homeActive = !showSettings && !drawerOpen
@@ -254,6 +255,11 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                 .fillMaxSize()
                 .background(Color.Black)
                 .onPreviewKeyEvent { ev ->
+                    // Atrás con Todas las apps abierta: se cierra de inmediato, sin pausas.
+                    if (ev.key == Key.Back && drawerOpen && !showSettings && menuApp == null) {
+                        if (ev.type == KeyEventType.KeyUp) drawerOpen = false
+                        return@onPreviewKeyEvent true
+                    }
                     if (ev.type == KeyEventType.KeyDown) {
                         mem.dir = when (ev.key) {
                             Key.DirectionRight -> 1
@@ -346,7 +352,7 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
                     drawerApps,
                     if (state[S.DR_STYLE] == 0) favApps else emptyList(),
                     state, tileStyle(state, true), progress, drawerFirst,
-                    enabled = !showSettings,
+                    enabled = !showSettings && drawerOpen,
                     onClose = { if (!showSettings) drawerOpen = false },
                     onLaunch = { if (!showSettings) launchApp(it) },
                     onMenu = { if (!showSettings) menuApp = it }
@@ -382,15 +388,16 @@ fun AllAppsWindow(
     val apple = state[S.DR_STYLE] == 0
     val cols = state[S.DR_COLS]
     val radius = state[S.DR_RADIUS].dp
-    val gap = state[S.GAP].dp
+    val gapX = state[S.DR_GAP_X].dp
+    val gapY = state[S.DR_GAP_Y].dp
     var focusedIdx by remember { mutableIntStateOf(0) }
     val gridState = rememberLazyGridState()
 
     BoxWithConstraints(Modifier.fillMaxSize().focusProperties { canFocus = enabled }) {
         // Los iconos se ajustan solos para que siempre quepan todas las columnas.
         val winW = maxWidth * (state[S.DR_W] / 100f)
-        val padX = if (apple) 84.dp else 24.dp
-        val cell = (winW - padX * 2 - gap * (cols - 1)) / cols
+        val padX = if (apple) state[S.DR_PAD_X].dp else 24.dp
+        val cell = (winW - padX * 2 - gapX * (cols - 1)) / cols
         val k = (style.scale - 1f) / 2f
         val c = 6.dp + (if (style.glow && style.anim < 2) 14.dp else 0.dp)
         val fit = (cell - c * 2) / (style.aspect + 2f * k)
@@ -470,35 +477,45 @@ fun AllAppsWindow(
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = padX, end = padX, top = if (apple) 56.dp else 12.dp, bottom = 40.dp
+                    start = padX, end = padX,
+                    top = if (apple) (56 + state[S.DR_OFF_Y]).coerceAtLeast(0).dp else 12.dp,
+                    bottom = 40.dp
                 ),
-                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(gap)
+                horizontalArrangement = Arrangement.spacedBy(gapX, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(gapY)
             ) {
                 if (apple && favs.isNotEmpty()) {
                     // Tus favoritos, igual que estaban: solo se ven, no se pueden seleccionar.
                     // Para usarlos hay que volver al inicio (Arriba o Atrás).
                     item(key = "favorites-row", span = { GridItemSpan(maxLineSpan) }) {
+                        val fit = state[S.DR_GLASS_FIT] == 1
+                        val n = minOf(favs.size, cols)
+                        val shown = if (fit) n else cols
+                        val glassA = state[S.DR_GLASS_A] / 100f
+                        val gx = state[S.DR_GLASS_X].dp
+                        val gy = state[S.DR_GLASS_Y].dp
+                        val gr = state[S.DR_GLASS_R].dp
                         Column(
-                            Modifier
-                                .fillMaxWidth()
+                            (if (fit) Modifier.width(cell * n + gapX * (n - 1)) else Modifier.fillMaxWidth())
                                 .drawBehind {
-                                    val px = 28.dp.toPx()
-                                    val py = 12.dp.toPx()
-                                    val r = CornerRadius(30.dp.toPx(), 30.dp.toPx())
-                                    val tl = Offset(-px, -py)
-                                    val sz = Size(size.width + 2 * px, size.height + 2 * py)
-                                    drawRoundRect(Color.White.copy(alpha = 0.10f), tl, sz, r)
-                                    drawRoundRect(
-                                        Color.White.copy(alpha = 0.22f), tl, sz, r,
-                                        style = Stroke(width = 1.5.dp.toPx())
-                                    )
+                                    if (glassA > 0f) {
+                                        val px = gx.toPx()
+                                        val py = gy.toPx()
+                                        val r = CornerRadius(gr.toPx(), gr.toPx())
+                                        val tl = Offset(-px, -py)
+                                        val sz = Size(size.width + 2 * px, size.height + 2 * py)
+                                        drawRoundRect(Color.White.copy(alpha = glassA), tl, sz, r)
+                                        drawRoundRect(
+                                            Color.White.copy(alpha = (glassA * 2.2f).coerceAtMost(1f)), tl, sz, r,
+                                            style = Stroke(width = 1.5.dp.toPx())
+                                        )
+                                    }
                                 },
-                            verticalArrangement = Arrangement.spacedBy(gap)
+                            verticalArrangement = Arrangement.spacedBy(gapY)
                         ) {
                             favs.chunked(cols).forEach { chunk ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                    for (i in 0 until cols) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gapX)) {
+                                    for (i in 0 until shown) {
                                         val app = chunk.getOrNull(i)
                                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                             if (app != null) {
