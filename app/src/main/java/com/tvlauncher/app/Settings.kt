@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -118,7 +119,12 @@ fun DefRow(
 }
 
 @Composable
-fun SettingsPanel(state: LauncherState, onClean: () -> Unit, onClose: () -> Unit) {
+fun SettingsPanel(
+    state: LauncherState,
+    onClean: () -> Unit,
+    onPreviewDrawer: (Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
     val ctx = LocalContext.current
     val th = LocalTheme.current
     val accent = th.accent
@@ -170,6 +176,16 @@ fun SettingsPanel(state: LauncherState, onClean: () -> Unit, onClose: () -> Unit
         }
     }
     LaunchedEffect(page) { delay(150); runCatching { first.requestFocus() } }
+
+    // Vista previa en vivo: la ventana "Todas las apps" se abre sola mientras la editas
+    // y se cierra al salir de esa categoría (los ajustes se quedan abiertos).
+    val wantPreview = when (val p = page) {
+        is Page.Cat -> p.i == 6
+        is Page.Col -> p.def === S.DRAWER || p.def === S.DR_TITLE
+        else -> false
+    }
+    LaunchedEffect(wantPreview) { onPreviewDrawer(wantPreview) }
+    DisposableEffect(Unit) { onDispose { onPreviewDrawer(false) } }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {

@@ -326,13 +326,20 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
             if (progress > 0.001f || drawerOpen) {
                 AllAppsWindow(
                     visible, state, tileStyle(state, true), progress, drawerFirst,
-                    onClose = { drawerOpen = false },
-                    onLaunch = { launchApp(it) },
-                    onMenu = { menuApp = it }
+                    enabled = !showSettings,
+                    onClose = { if (!showSettings) drawerOpen = false },
+                    onLaunch = { if (!showSettings) launchApp(it) },
+                    onMenu = { if (!showSettings) menuApp = it }
                 )
             }
 
-            if (showSettings) SettingsPanel(state, onClean = { clean() }) { showSettings = false }
+            if (showSettings) {
+                SettingsPanel(
+                    state,
+                    onClean = { clean() },
+                    onPreviewDrawer = { drawerOpen = it }
+                ) { showSettings = false }
+            }
             menuApp?.let { AppMenu(it, state) { menuApp = null } }
         }
     }
@@ -345,6 +352,7 @@ fun AllAppsWindow(
     style: TileStyle,
     progress: Float,
     firstReq: FocusRequester,
+    enabled: Boolean,
     onClose: () -> Unit,
     onLaunch: (AppInfo) -> Unit,
     onMenu: (AppInfo) -> Unit,
@@ -356,7 +364,7 @@ fun AllAppsWindow(
     var focusedIdx by remember { mutableIntStateOf(0) }
     val gridState = rememberLazyGridState()
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().focusProperties { canFocus = enabled }) {
         // Zona de fuera de la ventana: tocarla la cierra.
         Box(
             Modifier
