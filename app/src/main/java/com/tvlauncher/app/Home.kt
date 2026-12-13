@@ -210,13 +210,13 @@ fun HomeScreen(state: LauncherState, resumeTick: Int, homeTick: Int) {
         cleaning = true
         scope.launch {
             val before = withContext(Dispatchers.Default) { freeMemMb(ctx) }
-            withContext(Dispatchers.Default) { cleanMemory(ctx) }
-            delay(900)
+            val checked = withContext(Dispatchers.Default) { cleanMemory(ctx) }
+            delay(1200)
             val after = withContext(Dispatchers.Default) { freeMemMb(ctx) }
             cleaning = false
             val gain = after - before
             val msg = if (gain > 20) "Memoria liberada: $gain MB · Libre: $after MB"
-            else "Memoria limpiada · Libre: $after MB"
+            else "Se revisaron $checked apps · Libre: $after MB (ya estaba casi todo liberado)"
             Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
         }
     }

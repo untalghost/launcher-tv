@@ -3,6 +3,7 @@ package com.tvlauncher.app
 import android.app.ActivityManager
 import android.bluetooth.BluetoothAdapter
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -84,9 +85,28 @@ fun freeMemMb(ctx: Context): Long {
     return mi.availMem / (1024L * 1024L)
 }
 
-/** Cierra los procesos en segundo plano de las demás apps (no toca la app que está en pantalla). */
-fun cleanMemory(ctx: Context) {
+/**
+ * Cierra los procesos en segundo plano de las demás apps (no toca la app que está en pantalla).
+ * Android no permite cerrar a la fuerza una app que se está usando; solo las que están en segundo plano.
+ * Devuelve cuántas apps se revisaron.
+ */
+fun cleanMemory(ctx: Context): Int {
     val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    loadApps(ctx).forEach { runCatching { am.killBackgroundProcesses(it.pkg) } }
+    val pm = ctx.packageManager
+    val pkgs = mutableSetOf<String>()
+    runCatching {
+        pm.getInstalledApplications(0).forEach { ai ->
+            val persistent = (ai.flags and ApplicationInfo.FLAG_PERSISTENT) != 0
+            if (!persistent) pkgs += ai.packageName
+        }
+    }
+    loadApps(ctx).forEach { pkgs += it.pkg }
+    pkgs.remove(ctx.packageName)
+    // Dos pasadas: algunas apps se reinician al instante y hay que cerrarlas otra vez.
+    repeat(2) { round ->
+        pkgs.forEach { p -> runCatching { am.killBackgroundProcesses(p) } }
+        if (round == 0) Thread.sleep(400)
+    }
     System.gc()
+    return pkgs.size
 }
